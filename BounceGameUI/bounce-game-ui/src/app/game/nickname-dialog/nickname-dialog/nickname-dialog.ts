@@ -20,7 +20,7 @@ import { MatButtonModule } from '@angular/material/button';
     <mat-form-field appearance="outline" class="w-full">
       <mat-label>Takma ad</mat-label>
       <input matInput [formControl]="nick" maxlength="20" cdkFocusInitial>
-      <mat-hint align="start">{{nick.value?.length || 0}} / 20</mat-hint>
+      <mat-hint align="start">{{nick.value.length || 0}} / 20</mat-hint>
       <mat-error *ngIf="nick.hasError('required')">Zorunlu</mat-error>
       <mat-error *ngIf="nick.hasError('minlength')">En az 2 karakter</mat-error>
     </mat-form-field>

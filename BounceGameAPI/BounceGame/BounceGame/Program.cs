@@ -4,42 +4,58 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Swagger
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
+// DbContext
 builder.Services.AddDbContext<AppDb>(opt =>
     opt.UseNpgsql(builder.Configuration.GetConnectionString("Pg")));
 
+// CORS (Angular dev için)
 builder.Services.AddCors(opt =>
 {
-    opt.AddDefaultPolicy(p =>
-        p.WithOrigins("http://localhost:4200")
-         .AllowAnyHeader()
-         .AllowAnyMethod());
+    opt.AddDefaultPolicy(p => p
+        .WithOrigins("http://localhost:4200")
+        .AllowAnyHeader()
+        .AllowAnyMethod());
 });
 
 var app = builder.Build();
-
 app.UseCors();
+
 app.UseSwagger();
 app.UseSwaggerUI();
 
+// Saðlýk kontrolü
 app.MapGet("/health", () => "ok");
 
-// Run gönder (skor kaydet)
+// Skor gönder (Oyundan çaðrýlacak)
 app.MapPost("/runs", async (SubmitRunDto dto, AppDb db) =>
 {
+    if (string.IsNullOrWhiteSpace(dto.DeviceId))
+        return Results.BadRequest(new { message = "DeviceId is required" });
+
+    // Oyuncu varsa al, yoksa oluþtur
     var player = await db.Players.FirstOrDefaultAsync(p => p.DeviceId == dto.DeviceId);
     if (player is null)
     {
-        player = new Player { DeviceId = dto.DeviceId, Nickname = dto.Nickname };
+        player = new Player
+        {
+            DeviceId = dto.DeviceId.Trim(),
+            Nickname = string.IsNullOrWhiteSpace(dto.Nickname) ? null : dto.Nickname!.Trim()
+        };
         db.Players.Add(player);
         await db.SaveChangesAsync();
     }
-    else if (!string.IsNullOrWhiteSpace(dto.Nickname) && player.Nickname != dto.Nickname)
+    else
     {
-        player.Nickname = dto.Nickname;
-        await db.SaveChangesAsync();
+        // Nick geldiyse güncelle
+        if (!string.IsNullOrWhiteSpace(dto.Nickname) && dto.Nickname!.Trim() != player.Nickname)
+        {
+            player.Nickname = dto.Nickname!.Trim();
+            await db.SaveChangesAsync();
+        }
     }
 
     var run = new GameRun
@@ -50,13 +66,13 @@ app.MapPost("/runs", async (SubmitRunDto dto, AppDb db) =>
         DurationSec = dto.DurationSec,
         Collisions = dto.Collisions
     };
-
     db.GameRuns.Add(run);
     await db.SaveChangesAsync();
+
     return Results.Created($"/runs/{run.Id}", new { run.Id });
 });
 
-// Top 20 leaderboard (nickname veya deviceId)
+// Leaderboard (Top 20)
 app.MapGet("/leaderboard", async (AppDb db) =>
 {
     var list = await db.GameRuns
@@ -64,7 +80,8 @@ app.MapGet("/leaderboard", async (AppDb db) =>
         .OrderByDescending(r => r.Score)
         .ThenBy(r => r.DurationSec)
         .Take(20)
-        .Select(r => new {
+        .Select(r => new
+        {
             r.Id,
             r.Score,
             r.ObstaclesCleared,
@@ -74,18 +91,21 @@ app.MapGet("/leaderboard", async (AppDb db) =>
             DeviceId = r.Player.DeviceId
         })
         .ToListAsync();
+
     return Results.Ok(list);
 });
 
-// Cihaz özel istatistik
+// Cihaz istatistiði
 app.MapGet("/stats/{deviceId}", async (string deviceId, AppDb db) =>
 {
-    var runs = await db.GameRuns.Include(r => r.Player)
+    var runs = await db.GameRuns
+        .Include(r => r.Player)
         .Where(r => r.Player.DeviceId == deviceId)
         .OrderByDescending(r => r.CreatedAt)
         .ToListAsync();
 
-    if (runs.Count == 0) return Results.Ok(new { total = 0 });
+    if (runs.Count == 0)
+        return Results.Ok(new { total = 0 });
 
     var best = runs.Max(r => r.Score);
     var avg = runs.Average(r => r.Score);
