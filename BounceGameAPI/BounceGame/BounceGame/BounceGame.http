@@ -1,0 +1,6 @@
+@BounceGame_HostAddress = http://localhost:5225
+
+GET {{BounceGame_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
